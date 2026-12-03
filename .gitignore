@@ -1,0 +1,9 @@
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+
+# 运行时生成，可由 python seed.py 重新生成
+data/app.db
+data/app.db-journal
+data/clock.json
