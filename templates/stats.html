@@ -1,0 +1,165 @@
+{% extends "base.html" %}
+{% block title %}Dashboard · Campus Delivery{% endblock %}
+
+{% block content %}
+<div class="page-head">
+  <div>
+    <h1>Dashboard</h1>
+    <p>Definition: completed orders only; the lateness rate excludes orders without a usable promise.</p>
+  </div>
+  <a class="btn btn-sm" href="{{ url_for('misc.about') }}">Underlying SQL</a>
+</div>
+
+<form class="card" method="get" action="{{ url_for('stats.dashboard') }}" style="margin-bottom:18px;">
+  <div class="card-body">
+    <div class="filter-bar">
+      <div class="field-wrap">
+        <label class="field">Date</label>
+        <input type="date" name="date" value="{{ day }}">
+      </div>
+      <div class="field-wrap">
+        <label class="field">Campus</label>
+        <select name="campus">
+          <option value="ALL" {{ 'selected' if campus == 'ALL' }}>All campuses</option>
+          <option value="E" {{ 'selected' if campus == 'E' }}>East Campus</option>
+          <option value="W" {{ 'selected' if campus == 'W' }}>West Campus</option>
+        </select>
+      </div>
+      <div class="field-wrap">
+        <label class="field">Meal period</label>
+        <select name="meal">
+          {% for m in meals_options %}
+          <option value="{{ m }}" {{ 'selected' if meal == m }}>{{ m }}</option>
+          {% endfor %}
+        </select>
+      </div>
+      <button class="btn btn-primary" type="submit">Apply filters</button>
+      <span class="small muted" style="margin-left:auto;">
+        Range {{ day }} 00:00 — 24:00 (left-closed, right-open)
+      </span>
+    </div>
+  </div>
+</form>
+
+<div class="grid grid-4" style="margin-bottom:18px;">
+  <div class="kpi">
+    <div class="label">Completed orders</div>
+    <div class="value">{{ summary.completed_orders or 0 }}<small>orders</small></div>
+    <div class="foot">On time and late</div>
+  </div>
+  <div class="kpi">
+    <div class="label">Portions sold</div>
+    <div class="value">{{ summary.portions or 0 }}<small>portions</small></div>
+    <div class="foot">Sum of item quantities</div>
+  </div>
+  <div class="kpi">
+    <div class="label">Avg delivery time</div>
+    <div class="value">{{ summary.avg_delivery_minutes | minute }}<small>min</small></div>
+    <div class="foot">Valid {{ summary.valid_delivery_orders or 0 }} · missing {{ summary.invalid_delivery_orders or 0 }}</div>
+  </div>
+  <div class="kpi {{ 'alert' if summary.late_percent and summary.late_percent > 20 }}">
+    <div class="label">Lateness rate</div>
+    <div class="value">
+      {% if summary.late_percent is not none %}{{ summary.late_percent }}<small>%</small>{% else %}—{% endif %}
+    </div>
+    <div class="foot">
+      Late {{ summary.late_orders or 0 }} / determinable {{ summary.determinable_orders or 0 }}
+      · undeterminable {{ summary.undeterminable_orders or 0 }}
+    </div>
+  </div>
+</div>
+
+<div class="split">
+  <div class="grid" style="gap:18px; align-content:start;">
+    <div class="card">
+      <div class="card-head"><h2>Top 5 dishes</h2><span class="small muted">By portions</span></div>
+      <div class="card-body tight">
+        {% if top %}
+        <table class="data">
+          <thead><tr><th>#</th><th>Dish</th><th>Merchant</th><th class="num">Portions</th><th style="width:34%;">Share</th></tr></thead>
+          <tbody>
+            {% set maxp = top[0].portions %}
+            {% for d in top %}
+            <tr>
+              <td class="muted">{{ loop.index }}</td>
+              <td>{{ d.dish_name }} <span class="small muted mono">{{ d.dish_id }}</span></td>
+              <td class="small">{{ d.merchant_name }}</td>
+              <td class="num">{{ d.portions }}</td>
+              <td>
+                <div class="bar-track"><div class="bar-fill warm" style="width: {{ (d.portions / maxp * 100) | round(0) }}%;"></div></div>
+              </td>
+            </tr>
+            {% endfor %}
+          </tbody>
+        </table>
+        {% else %}
+        <div class="empty">No completed orders for this filter</div>
+        {% endif %}
+      </div>
+    </div>
+
+    <div class="card">
+      <div class="card-head"><h2>Campus / date / meal breakdown</h2><span class="small muted">Split by campus and meal period</span></div>
+      <div class="card-body tight">
+        {% if rows %}
+        <table class="data">
+          <thead>
+            <tr>
+              <th>Campus</th><th>Meal</th><th class="num">Completed</th><th class="num">Portions</th>
+              <th class="num">Avg delivery</th><th class="num">Late rate</th><th class="num">Undeterminable</th>
+            </tr>
+          </thead>
+          <tbody>
+            {% for r in rows %}
+            <tr>
+              <td>{{ r.campus_name }}</td>
+              <td><span class="chip">{{ r.meal }}</span></td>
+              <td class="num">{{ r.completed_orders }}</td>
+              <td class="num">{{ r.portions }}</td>
+              <td class="num">{{ r.avg_delivery_minutes | minute }}</td>
+              <td class="num">{{ r.late_percent if r.late_percent is not none else '—' }}{% if r.late_percent is not none %}%{% endif %}</td>
+              <td class="num">{{ r.undeterminable_orders }}</td>
+            </tr>
+            {% endfor %}
+          </tbody>
+        </table>
+        {% else %}
+        <div class="empty">No completed orders for this filter</div>
+        {% endif %}
+      </div>
+    </div>
+  </div>
+
+  <div class="grid" style="gap:18px; align-content:start;">
+    <div class="card">
+      <div class="card-head"><h2>Meal distribution</h2></div>
+      <div class="card-body">
+        <div class="bars">
+          {% for label in ['Breakfast', 'Lunch', 'Dinner', 'Other'] %}
+          {% set n = meal_map.get(label, 0) %}
+          <div class="bar-row">
+            <span>{{ label }}</span>
+            <div class="bar-track"><div class="bar-fill" style="width: {{ (n / total_meal * 100) | round(0) }}%;"></div></div>
+            <span class="bar-val">{{ n }}</span>
+          </div>
+          {% endfor %}
+        </div>
+        <div class="note-box" style="margin-top:14px;">
+          Meal periods are derived from the order time: 06–10 breakfast, 10–14 lunch,
+          17–21 dinner, everything else falls into Other.
+        </div>
+      </div>
+    </div>
+
+    <div class="card">
+      <div class="card-head"><h2>Metric definitions</h2></div>
+      <div class="card-body small muted" style="line-height:1.9;">
+        <div><strong style="color:#334155;">Delivery time</strong> = delivered − picked up (minutes, 1 decimal)</div>
+        <div><strong style="color:#334155;">Late</strong> = delivered after the promised time; exactly on time is not late</div>
+        <div><strong style="color:#334155;">Lateness rate</strong> = late / determinable; orders without a promise are excluded</div>
+        <div><strong style="color:#334155;">Undeterminable</strong> = delivered but missing pickup or promise time</div>
+      </div>
+    </div>
+  </div>
+</div>
+{% endblock %}

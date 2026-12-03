@@ -1,0 +1,98 @@
+{% extends "base.html" %}
+{% block title %}Merchant board · {{ merchant.name }}{% endblock %}
+
+{% block content %}
+<div class="page-head">
+  <div>
+    <h1>{{ merchant.name }} · Merchant board</h1>
+    <p>Accepting an order creates the delivery task and dispatches a courier; orders in preparation can be reassigned. Scoped to this merchant.</p>
+  </div>
+  <span class="chip">{{ 'East Campus' if merchant.campus_id == 'E' else 'West Campus' }} · {{ merchant.merchant_id }}</span>
+</div>
+
+<div class="grid grid-3" style="margin-bottom:18px;">
+  <div class="kpi">
+    <div class="label">Completed today</div>
+    <div class="value">{{ stats.completed or 0 }}<small>orders</small></div>
+    <div class="foot">{{ day }}</div>
+  </div>
+  <div class="kpi">
+    <div class="label">In progress</div>
+    <div class="value">{{ stats.active or 0 }}<small>orders</small></div>
+    <div class="foot">Awaiting acceptance / preparing / delivering / awaiting confirmation</div>
+  </div>
+  <div class="kpi">
+    <div class="label">Revenue today</div>
+    <div class="value">{{ (stats.revenue_cents or 0) | yuan }}</div>
+    <div class="foot">Dish value of completed orders only</div>
+  </div>
+</div>
+
+<div class="grid grid-2">
+  {% for group_name, rows in groups.items() %}
+  <div class="card">
+    <div class="card-head">
+      <h2>{{ group_name }}</h2>
+      <span class="small muted">{{ rows|length }} orders</span>
+    </div>
+    <div class="card-body tight">
+      {% if rows %}
+      <table class="data">
+        <thead>
+          <tr><th>Order</th><th>Campus</th><th class="num">Portions</th><th class="num">Amount</th><th>Courier</th><th></th></tr>
+        </thead>
+        <tbody>
+          {% for o in rows %}
+          <tr>
+            <td>
+              <a class="mono" href="{{ url_for('orders.detail', order_id=o.order_id) }}">{{ o.order_id }}</a>
+              <div class="small muted">{{ o.created_at[11:16] }} placed{% if o.assignment_count and o.assignment_count > 1 %} · reassigned {{ o.assignment_count - 1 }}×{% endif %}</div>
+            </td>
+            <td><span class="chip">{{ o.campus_name }}</span></td>
+            <td class="num">{{ o.portions }}</td>
+            <td class="num">{{ (o.dishes_total_cents + o.delivery_fee_cents + o.packaging_fee_cents) | yuan }}</td>
+            <td class="small">{{ o.courier_name or '—' }}</td>
+            <td style="text-align:right; white-space:nowrap;">
+              {% if group_name == 'Awaiting acceptance' %}
+              <form method="post" action="{{ url_for('merchant.accept', order_id=o.order_id) }}">
+                <button class="btn btn-primary btn-sm" type="submit">Accept &amp; dispatch</button>
+              </form>
+              {% elif group_name == 'Preparing' %}
+              <form method="post" action="{{ url_for('merchant.reassign', order_id=o.order_id) }}">
+                <button class="btn btn-sm" type="submit">Reassign</button>
+              </form>
+              {% else %}
+              <a class="btn btn-sm" href="{{ url_for('orders.detail', order_id=o.order_id) }}">Details</a>
+              {% endif %}
+            </td>
+          </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+      {% else %}
+      <div class="empty">No orders in this stage</div>
+      {% endif %}
+    </div>
+  </div>
+  {% endfor %}
+</div>
+
+<div class="card" style="margin-top:18px;">
+  <div class="card-head"><h2>Courier load</h2><span class="small muted">Dispatch basis: same campus first, then fewest orders in transit</span></div>
+  <div class="card-body tight">
+    <table class="data">
+      <thead><tr><th>Courier</th><th>ID</th><th>Campus</th><th class="num">In transit</th></tr></thead>
+      <tbody>
+        {% for c in couriers %}
+        <tr>
+          <td>{{ c.name }}</td>
+          <td class="mono">{{ c.user_id }}</td>
+          <td>{{ 'East Campus' if c.campus_id == 'E' else 'West Campus' }}</td>
+          <td class="num">{{ c.active }}</td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</div>
+{% endblock %}

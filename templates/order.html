@@ -1,0 +1,309 @@
+{% extends "base.html" %}
+{% block title %}{{ order.order_id }} · Order detail{% endblock %}
+
+{% block content %}
+<div class="page-head">
+  <div>
+    <h1 class="mono" style="font-size:20px;">{{ order.order_id }}
+      <span class="badge {{ status_class[order.status] }}" style="vertical-align:middle;">{{ status_labels[order.status] }}</span>
+    </h1>
+    <p>
+      {{ order.merchant_name }} · {{ order.campus_name }}
+      <span class="chip {{ 'chip-cross' if order.is_cross_campus else 'chip-same' }}">{{ 'Cross-campus' if order.is_cross_campus else 'Same campus' }}</span>
+      · placed {{ order.created_at }}
+    </p>
+  </div>
+  <a class="btn" href="{{ url_for('student.my_orders') }}">Back to orders</a>
+</div>
+
+<div class="split">
+  <div class="grid" style="gap:18px; align-content:start;">
+    <div class="card">
+      <div class="card-head"><h2>Items</h2><span class="small muted">{{ order['items']|length }} dishes</span></div>
+      <div class="card-body tight">
+        <table class="data">
+          <thead>
+            <tr><th>Dish</th><th class="num">Unit price</th><th class="num">Qty</th><th class="num">Subtotal</th></tr>
+          </thead>
+          <tbody>
+            {% for it in order['items'] %}
+            <tr>
+              <td>{{ it.dish_name_snapshot }} <span class="small muted mono">{{ it.dish_id }}</span></td>
+              <td class="num">{{ it.unit_price_cents | yuan }}</td>
+              <td class="num">{{ it.quantity }}</td>
+              <td class="num">{{ (it.unit_price_cents * it.quantity) | yuan }}</td>
+            </tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+      <div class="card-body" style="padding-top:6px;">
+        <div class="amount-row"><span class="muted">Dishes</span><span>{{ order.dishes_total_cents | yuan }}</span></div>
+        <div class="amount-row"><span class="muted">Delivery fee</span><span>{{ order.delivery_fee_cents | yuan }}</span></div>
+        <div class="amount-row"><span class="muted">Packaging</span><span>{{ order.packaging_fee_cents | yuan }}</span></div>
+        <div class="amount-row total"><span>Total</span><span class="v">{{ order.grand_total_cents | yuan }}</span></div>
+      </div>
+    </div>
+
+    <div class="card">
+      <div class="card-head">
+        <h2>Order timeline</h2>
+        <span class="small muted">Status events and assignments merged, ordered by time</span>
+      </div>
+      <div class="card-body">
+        <ul class="timeline">
+          {% for ev in order.timeline %}
+          {% set last = loop.last %}
+          <li class="{{ 'cancel' if ev.label == 'CANCELLED' else ('cur' if last and order.status not in ('COMPLETED', 'CANCELLED') else 'done') }}">
+            <span class="dot"></span>
+            <div class="t-head">
+              <span class="t-title">{{ track_labels.get(ev.label, ev.label) }}</span>
+              <span class="t-time">{{ ev.ts }}</span>
+              {% if ev.step_minutes %}
+              <span class="t-step">+{{ ev.step_minutes }} min</span>
+              {% endif %}
+              <span class="small muted">{{ ev.actor_name }}</span>
+            </div>
+            {% if ev.note %}<div class="t-note">{{ ev.note }}</div>{% endif %}
+          </li>
+          {% endfor %}
+        </ul>
+      </div>
+    </div>
+  </div>
+
+  <div class="grid" style="gap:18px; align-content:start;">
+    <div class="card">
+      <div class="card-head"><h2>Available actions</h2></div>
+      <div class="card-body">
+        <div class="btn-row">
+          {% if can.pay %}
+          <form method="post" action="{{ url_for('orders.pay', order_id=order.order_id) }}">
+            <button class="btn btn-primary" type="submit">Confirm payment</button>
+          </form>
+          {% endif %}
+          {% if can.cancel %}
+          <form method="post" action="{{ url_for('orders.cancel', order_id=order.order_id) }}"
+                onsubmit="return confirm('Cancelling releases the reserved stock back to its original batch. Continue?');">
+            <button class="btn btn-danger" type="submit">Cancel order</button>
+          </form>
+          {% endif %}
+          {% if can.confirm %}
+          <form method="post" action="{{ url_for('orders.confirm', order_id=order.order_id) }}">
+            <button class="btn btn-ok" type="submit">Confirm receipt</button>
+          </form>
+          {% endif %}
+          {% if can.accept %}
+          <form method="post" action="{{ url_for('merchant.accept', order_id=order.order_id) }}">
+            <button class="btn btn-primary" type="submit">Accept &amp; dispatch</button>
+          </form>
+          {% endif %}
+          {% if can.pickup and order.status == 'ACCEPTED' %}
+          <form method="post" action="{{ url_for('courier.pickup', order_id=order.order_id) }}">
+            <button class="btn btn-primary" type="submit">Confirm pickup</button>
+          </form>
+          {% endif %}
+          {% if can.deliver %}
+          <form method="post" action="{{ url_for('courier.deliver', order_id=order.order_id) }}">
+            <button class="btn btn-ok" type="submit">Confirm delivery</button>
+          </form>
+          {% endif %}
+        </div>
+
+        {% if not (can.pay or can.cancel or can.confirm or can.accept or can.pickup or can.deliver) %}
+        <div class="small muted">No action is available for this account in the current state.</div>
+        {% endif %}
+
+        <div class="divider"></div>
+        <div class="small muted" style="line-height:1.8;">
+          {% if can.pay %}Payment moves the order to “awaiting acceptance”; the reserved stock is kept as is.<br>{% endif %}
+          {% if can.accept %}Accepting creates the delivery task and dispatches the courier with the lightest load.<br>{% endif %}
+          {% if can.pickup %}Pickup records the pickup time and generates the promised delivery time.<br>{% endif %}
+          {% if can.confirm %}Confirming completes the order and the statistics update immediately.<br>{% endif %}
+        </div>
+      </div>
+    </div>
+
+    <div class="card">
+      <div class="card-head"><h2>Delivery</h2></div>
+      <div class="card-body">
+        <dl class="kv">
+          <dt>Courier</dt><dd>{{ order.courier_name or 'Not assigned' }}</dd>
+          <dt>Assigned</dt><dd>{{ order.assigned_at or '—' }}</dd>
+          <dt>Picked up</dt><dd>{{ order.picked_up_at or '—' }}</dd>
+          <dt>Promised</dt><dd>{{ order.promised_delivery_at or '—' }}</dd>
+          <dt>Delivered</dt><dd>{{ order.delivered_at or '—' }}</dd>
+        </dl>
+
+        {% if late_minutes is not none %}
+        <div class="note-box {{ 'err' if late_minutes > 0 else '' }}" style="margin-top:12px;">
+          {% if late_minutes > 0 %}
+          Delivered <strong>{{ late_minutes }}</strong> minutes past the promise — counted as <strong>late</strong>.
+          {% elif late_minutes == 0 %}
+          Delivered exactly on time — not counted as late.
+          {% else %}
+          Arrived {{ -late_minutes }} minutes before the promise.
+          {% endif %}
+        </div>
+        {% endif %}
+
+        {% if order.assignments %}
+        <div class="divider"></div>
+        <div class="small muted" style="margin-bottom:6px;">Assignment history (a reassignment adds a record and closes the previous one)</div>
+        <table class="data">
+          <thead><tr><th>#</th><th>Courier</th><th>Assigned</th><th>Ended</th></tr></thead>
+          <tbody>
+            {% for a in order.assignments %}
+            <tr>
+              <td>{{ loop.index }}</td>
+              <td>{{ a.courier_name }}</td>
+              <td class="small muted">{{ a.assigned_at }}</td>
+              <td class="small muted">{{ a.ended_at or 'in progress' }}</td>
+            </tr>
+            {% endfor %}
+          </tbody>
+        </table>
+        {% endif %}
+      </div>
+    </div>
+
+    <div class="card">
+      <div class="card-head"><h2>Order details</h2></div>
+      <div class="card-body">
+        <dl class="kv">
+          <dt>Student</dt><dd>{{ order.student_name }} ({{ order.student_id }})</dd>
+          <dt>Deliver to</dt><dd>{{ order.campus_name }}</dd>
+          <dt>Merchant</dt><dd>{{ order.merchant_name }} (campus {{ order.merchant_campus_id }})</dd>
+          <dt>Address</dt><dd>{{ order.address_snapshot }}</dd>
+          <dt>Paid</dt><dd>{{ order.paid_at or '—' }}</dd>
+          <dt>Completed</dt><dd>{{ order.completed_at or '—' }}</dd>
+        </dl>
+      </div>
+    </div>
+  </div>
+</div>
+
+<div class="card" style="margin-top:18px;">
+  <details{% if request.args.get('flow') %} open{% endif %}>
+    <summary class="flow-summary">
+      <div>
+        <h2>Data flow: what this order wrote</h2>
+        <div class="small muted">6 tables · expand to see the actual rows</div>
+      </div>
+      <span class="chip">Expand / collapse</span>
+    </summary>
+    <div class="card-body">
+      <div class="tag-list" style="margin-bottom:14px;">
+        <span class="chip">orders 1 row</span>
+        <span class="chip">order_item {{ order['items']|length }} rows</span>
+        <span class="chip">inventory_event {{ order.inventory_events|length }} rows</span>
+        <span class="chip">delivery {{ 1 if order.delivery else 0 }} rows</span>
+        <span class="chip">delivery_assignment {{ order.assignments|length }} rows</span>
+        <span class="chip">order_status_event {{ order.status_events|length }} rows</span>
+      </div>
+
+      <div class="flow-block">
+        <h3>orders</h3>
+        <table class="data flow-table">
+          <thead><tr><th>Status</th><th>created_at</th><th>paid_at</th><th>accepted_at</th><th>completed_at</th></tr></thead>
+          <tbody><tr>
+            <td>{{ order.status }}</td>
+            <td class="mono">{{ order.created_at[11:] }}</td>
+            <td class="mono">{{ order.paid_at[11:] if order.paid_at else '—' }}</td>
+            <td class="mono">{{ order.accepted_at[11:] if order.accepted_at else '—' }}</td>
+            <td class="mono">{{ order.completed_at[11:] if order.completed_at else '—' }}</td>
+          </tr></tbody>
+        </table>
+      </div>
+
+      <div class="flow-block">
+        <h3>order_item</h3>
+        <table class="data flow-table">
+          <thead><tr><th>Dish</th><th>dish_id</th><th class="num">Qty</th><th class="num">Unit price</th></tr></thead>
+          <tbody>
+            {% for it in order['items'] %}
+            <tr>
+              <td>{{ it.dish_name_snapshot }}</td>
+              <td class="mono muted">{{ it.dish_id }}</td>
+              <td class="num">{{ it.quantity }}</td>
+              <td class="num">{{ it.unit_price_cents | yuan }}</td>
+            </tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+
+      <div class="flow-block">
+        <h3>inventory_event</h3>
+        {% if order.inventory_events %}
+        <table class="data flow-table">
+          <thead><tr><th>Type</th><th>Dish</th><th class="num">Change</th><th>Time</th></tr></thead>
+          <tbody>
+            {% for e in order.inventory_events %}
+            <tr>
+              <td><span class="chip">{{ e.event_type }}</span></td>
+              <td>{{ e.dish_name }}</td>
+              <td class="num" style="color:{{ '#b91c1c' if e.quantity_delta < 0 else '#047857' }};">{{ e.quantity_delta }}</td>
+              <td class="mono">{{ e.occurred_at[11:] }}</td>
+            </tr>
+            {% endfor %}
+          </tbody>
+        </table>
+        {% else %}<div class="small muted">No stock movements yet</div>{% endif %}
+      </div>
+
+      <div class="flow-block">
+        <h3>delivery</h3>
+        {% if order.delivery %}
+        <table class="data flow-table">
+          <thead><tr><th>Courier</th><th>assigned_at</th><th>picked_up_at</th><th>promised_delivery_at</th><th>delivered_at</th></tr></thead>
+          <tbody><tr>
+            <td>{{ order.courier_name or '—' }}</td>
+            <td class="mono">{{ order.assigned_at[11:] if order.assigned_at else '—' }}</td>
+            <td class="mono">{{ order.picked_up_at[11:] if order.picked_up_at else '—' }}</td>
+            <td class="mono">{{ order.promised_delivery_at[11:] if order.promised_delivery_at else '—' }}</td>
+            <td class="mono">{{ order.delivered_at[11:] if order.delivered_at else '—' }}</td>
+          </tr></tbody>
+        </table>
+        {% else %}<div class="small muted">The merchant has not accepted yet, so delivery has no row</div>{% endif %}
+      </div>
+
+      <div class="flow-block">
+        <h3>delivery_assignment</h3>
+        {% if order.assignments %}
+        <table class="data flow-table">
+          <thead><tr><th class="num">#</th><th>Courier</th><th>assigned_at</th><th>ended_at</th></tr></thead>
+          <tbody>
+            {% for a in order.assignments %}
+            <tr>
+              <td class="num">{{ loop.index }}</td>
+              <td>{{ a.courier_name }}</td>
+              <td class="mono">{{ a.assigned_at[11:] }}</td>
+              <td class="mono">{{ a.ended_at[11:] if a.ended_at else 'in progress' }}</td>
+            </tr>
+            {% endfor %}
+          </tbody>
+        </table>
+        {% else %}<div class="small muted">No assignments yet</div>{% endif %}
+      </div>
+
+      <div class="flow-block">
+        <h3>order_status_event</h3>
+        <table class="data flow-table">
+          <thead><tr><th>Transition</th><th>Time</th><th>Actor</th><th>Detail</th></tr></thead>
+          <tbody>
+            {% for e in order.status_events %}
+            <tr>
+              <td class="mono">{{ e.from_status or '—' }} → {{ e.to_status }}</td>
+              <td class="mono">{{ e.occurred_at[11:] }}</td>
+              <td>{{ e.actor_name }}</td>
+              <td class="small muted">{{ e.reason or '' }}</td>
+            </tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+    </div>
+  </details>
+</div>
+{% endblock %}

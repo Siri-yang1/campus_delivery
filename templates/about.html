@@ -1,0 +1,151 @@
+{% extends "base.html" %}
+{% block title %}Data dictionary · Campus Delivery{% endblock %}
+
+{% block content %}
+<div class="page-head">
+  <div>
+    <h1>Data dictionary</h1>
+    <p>Orders, stock and delivery are written in the same database and the same transaction; screens and reports read the same views.</p>
+  </div>
+  <div class="btn-row">
+    <span class="chip">SQLite 3.53</span>
+    <span class="chip">DB size {{ db_stats.size_kb }} KB</span>
+    <span class="chip">journal {{ db_stats.journal }}</span>
+  </div>
+</div>
+
+<div class="card" style="margin-bottom:18px;">
+  <div class="card-head"><h2>State machine</h2><span class="small muted">Transitions and write points</span></div>
+  <div class="card-body">
+    <div class="figure-box">
+      <img src="{{ url_for('static', filename='img/delivery_flow.svg') }}" alt="Order and delivery flow">
+    </div>
+  </div>
+</div>
+
+<div class="split">
+  <div class="card">
+    <div class="card-head"><h2>Tables and current row counts</h2><span class="small muted">Live</span></div>
+    <div class="card-body tight">
+      <table class="data">
+        <thead><tr><th>Table</th><th class="num">Rows</th><th class="num">Cols</th><th class="num">FKs</th><th>Key columns</th></tr></thead>
+        <tbody>
+          {% for t in overview.tables %}
+          <tr>
+            <td class="mono">{{ t.name }}</td>
+            <td class="num">{{ t.rows }}</td>
+            <td class="num">{{ t.columns|length }}</td>
+            <td class="num">{{ t.fk_count }}</td>
+            <td class="small muted">{{ t.columns[:5]|join(', ') }}{% if t.columns|length > 5 %} …{% endif %}</td>
+          </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+  </div>
+
+  <div class="grid" style="gap:18px; align-content:start;">
+    <div class="card">
+      <div class="card-head"><h2>Business rule parameters</h2><span class="small muted">Single source of config</span></div>
+      <div class="card-body">
+        <dl class="kv">
+          <dt>Promise</dt><dd>pickup + {{ promise_minutes }} minutes</dd>
+          <dt>Acceptance timeout</dt><dd>cancelled {{ accept_timeout }} min after payment</dd>
+          <dt>Payment timeout</dt><dd>cancelled {{ unpaid_timeout }} min after placement</dd>
+          <dt>Auto reassignment</dt><dd>{{ reassign_seconds }} s without pickup</dd>
+          <dt>Auto completion</dt><dd>{{ auto_complete }} min after delivery</dd>
+          <dt>Delivery fee</dt><dd>¥3.00 same campus / ¥6.00 cross campus</dd>
+          <dt>Packaging</dt><dd>¥2.00</dd>
+        </dl>
+      </div>
+    </div>
+
+    <div class="card">
+      <div class="card-head"><h2>Indexes</h2><span class="small muted">{{ overview.indexes|length }} in total (implicit unique indexes excluded)</span></div>
+      <div class="card-body">
+        <div class="tag-list">
+          {% for idx in overview.indexes %}
+          <span class="chip" title="{{ idx.sql }}">{{ idx.tbl_name }}.{{ idx.name }}</span>
+          {% endfor %}
+        </div>
+        <div class="note-box" style="margin-top:12px;">
+          Delivery lookups use <code class="inline">delivery_assignment(order_id, assigned_at)</code>,
+          so fetching one order's assignment history never scans the table. Indexes are kept to what
+          the queries need, to avoid slowing down writes.
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<div class="split" style="margin-top:18px;">
+  <div class="card">
+    <div class="card-head"><h2>Plan: order tracking</h2><span class="small muted">EXPLAIN QUERY PLAN · measured</span></div>
+    <div class="card-body">
+      <pre class="code">{% for line in tracking_plan %}{{ line }}
+{% endfor %}</pre>
+      <div class="small muted" style="margin-top:10px;">
+        Filtered by <code class="inline">order_id</code>, so the event table only reads this order's rows
+        instead of scanning the whole table.
+      </div>
+    </div>
+  </div>
+
+  <div class="card">
+    <div class="card-head"><h2>Plan: statistics</h2><span class="small muted">campus + date range</span></div>
+    <div class="card-body">
+      <pre class="code">{% for line in stats_plan %}{{ line }}
+{% endfor %}</pre>
+      <div class="small muted" style="margin-top:10px;">
+        Statistics start from <code class="inline">v_completed_order</code>, then filter by campus and time range.
+      </div>
+    </div>
+  </div>
+</div>
+
+<div class="card" style="margin-top:18px;">
+  <div class="card-head"><h2>Completed-order view</h2><span class="small muted">v_completed_order</span></div>
+  <div class="card-body">
+    <pre class="code">{{ overview.view_sql }}</pre>
+    <div class="small muted" style="margin-top:10px;">
+      Delivery minutes and the late flag are computed in the view, not stored as columns, so
+      “late” has exactly one definition across the dashboard, the detail pages and the reports.
+    </div>
+  </div>
+</div>
+
+<div class="card" style="margin-top:18px;">
+  <div class="card-head"><h2>Query text for the three reports</h2><span class="small muted">also available in the query console</span></div>
+  <div class="card-body">
+    <div class="small muted" style="margin-bottom:6px;">Order tracking: status events and assignments merged, ordered by time, with per-step gaps</div>
+    <pre class="code">SELECT ts, kind, label, note FROM (
+    SELECT e.occurred_at AS ts, 'STATUS' AS kind, e.to_status AS label,
+           COALESCE(e.reason, '') AS note
+    FROM order_status_event e WHERE e.order_id = ?
+    UNION ALL
+    SELECT a.assigned_at, 'ASSIGN', 'ASSIGNED', 'dispatched to ' || u.name
+    FROM delivery_assignment a JOIN app_user u ON u.user_id = a.courier_id
+    WHERE a.order_id = ?
+) ORDER BY ts;</pre>
+
+    <div class="small muted" style="margin:14px 0 6px;">Late deliveries: strictly after the promise; orders without a promise stay out of the denominator</div>
+    <pre class="code">SELECT o.order_id, d.promised_delivery_at, d.delivered_at,
+       CAST(ROUND((julianday(d.delivered_at) - julianday(d.promised_delivery_at)) * 1440)
+            AS INTEGER) AS delay_minutes
+FROM orders o JOIN delivery d ON d.order_id = o.order_id
+WHERE o.status = 'COMPLETED'
+  AND d.promised_delivery_at IS NOT NULL
+  AND d.delivered_at &gt; d.promised_delivery_at
+ORDER BY delay_minutes DESC;</pre>
+
+    <div class="small muted" style="margin:14px 0 6px;">In-transit overdue: not delivered yet, already past the promise</div>
+    <pre class="code">SELECT o.order_id, d.promised_delivery_at,
+       CAST(ROUND((julianday(?) - julianday(d.promised_delivery_at)) * 1440) AS INTEGER)
+           AS overdue_minutes
+FROM orders o JOIN delivery d ON d.order_id = o.order_id
+WHERE o.status = 'PICKED_UP'
+  AND d.delivered_at IS NULL
+  AND ? &gt; d.promised_delivery_at;</pre>
+  </div>
+</div>
+{% endblock %}

@@ -1,0 +1,90 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>{% block title %}Campus Cross-Campus Delivery{% endblock %}</title>
+  <link rel="stylesheet" href="{{ url_for('static', filename='css/app.css') }}">
+</head>
+<body>
+<header class="topbar">
+  <div class="topbar-inner">
+    <a class="brand" href="{{ url_for('misc.index') }}">
+      <span class="brand-mark">
+        <svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="#06121f" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+          <path d="M4 11h16a8 8 0 0 1-16 0Z"/><path d="M9 7c0-1.2 1-2 1-3M13 7c0-1.2 1-2 1-3"/>
+        </svg>
+      </span>
+      <span>Campus Delivery
+        <small>Cross-campus ordering · Ops platform</small>
+      </span>
+    </a>
+
+    <nav class="nav">
+      <a href="{{ url_for('student.menu') }}" class="{{ 'active' if request.endpoint == 'student.menu' }}">Order</a>
+      <a href="{{ url_for('student.my_orders') }}" class="{{ 'active' if request.endpoint == 'student.my_orders' }}">Orders</a>
+      <a href="{{ url_for('merchant.board') }}" class="{{ 'active' if request.endpoint == 'merchant.board' }}">Merchant</a>
+      <a href="{{ url_for('courier.board') }}" class="{{ 'active' if request.endpoint == 'courier.board' }}">Courier</a>
+      <a href="{{ url_for('stats.dashboard') }}" class="{{ 'active' if request.endpoint == 'stats.dashboard' }}">Dashboard</a>
+      <a href="{{ url_for('stats.monitor') }}" class="{{ 'active' if request.endpoint == 'stats.monitor' }}">Monitor</a>
+      <a href="{{ url_for('sqlconsole.console') }}" class="{{ 'active' if request.endpoint == 'sqlconsole.console' }}">Query</a>
+      <a href="{{ url_for('misc.about') }}" class="{{ 'active' if request.endpoint == 'misc.about' }}">Dictionary</a>
+    </nav>
+
+    <form class="role-switch" method="post" action="{{ url_for('misc.switch_role') }}">
+      <span>Account</span>
+      <input type="hidden" name="next" value="{{ request.full_path }}">
+      <select name="user_id" onchange="this.form.submit()">
+        {% for u in switch_users %}
+        <option value="{{ u.user_id }}" {{ 'selected' if current_user and current_user.user_id == u.user_id }}>
+          {{ {'STUDENT':'Student','MERCHANT':'Merchant','COURIER':'Courier','ADMIN':'Admin'}[u.role] }} · {{ u.name }}
+        </option>
+        {% endfor %}
+      </select>
+      <noscript><button class="btn btn-sm" type="submit">Switch</button></noscript>
+    </form>
+  </div>
+
+  <div class="clockbar">
+    <div class="clockbar-inner">
+      <span class="env-tag">STAGING</span>
+      <span class="clock-pill"><span class="dot"></span>System time {{ clock_text }}</span>
+      <span class="muted small">All timestamps are issued by the server clock</span>
+      <span class="sep"></span>
+      <span class="muted small">Time simulation</span>
+      {% for m in [5, 10, 30] %}
+      <form method="post" action="{{ url_for('misc.clock_advance') }}">
+        <input type="hidden" name="minutes" value="{{ m }}">
+        <input type="hidden" name="next" value="{{ request.full_path }}">
+        <button class="btn" type="submit" title="Staging only — used to trigger timeout and reassignment rules">+{{ m }} min</button>
+      </form>
+      {% endfor %}
+      <form method="post" action="{{ url_for('misc.run_timers') }}">
+        <input type="hidden" name="next" value="{{ request.full_path }}">
+        <button class="btn btn-warn" type="submit">Run rule checks</button>
+      </form>
+      <form method="post" action="{{ url_for('misc.demo_reset') }}"
+            onsubmit="return confirm('This clears the current test data and rebuilds the seed orders. Continue?');">
+        <button class="btn btn-danger" type="submit">Reset environment</button>
+      </form>
+    </div>
+  </div>
+</header>
+
+<main class="wrap">
+  {% with messages = get_flashed_messages(with_categories=true) %}
+    {% if messages %}
+    <div class="flashes">
+      {% for cat, msg in messages %}
+      <div class="flash {{ cat }}">{{ msg }}</div>
+      {% endfor %}
+    </div>
+    {% endif %}
+  {% endwith %}
+
+  {% block content %}{% endblock %}
+</main>
+
+{% block scripts %}{% endblock %}
+</body>
+</html>

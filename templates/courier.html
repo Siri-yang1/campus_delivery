@@ -1,0 +1,106 @@
+{% extends "base.html" %}
+{% block title %}Courier tasks · Campus Delivery{% endblock %}
+
+{% block content %}
+<div class="page-head">
+  <div>
+    <h1>{{ current_user.name }} · Delivery tasks</h1>
+    <p>Pickup generates the promised delivery time (pickup + 15 minutes); delivery is checked against it immediately.</p>
+  </div>
+  <span class="chip">{{ 'East Campus' if current_user.campus_id == 'E' else 'West Campus' }} · {{ current_user.user_id }}</span>
+</div>
+
+<div class="grid grid-3" style="margin-bottom:18px;">
+  <div class="kpi">
+    <div class="label">Delivered today</div>
+    <div class="value">{{ stats.delivered_today or 0 }}<small>orders</small></div>
+  </div>
+  <div class="kpi">
+    <div class="label">Average delivery time</div>
+    <div class="value">{{ stats.avg_minutes | minute }}<small>min</small></div>
+    <div class="foot">Pickup → delivery</div>
+  </div>
+  <div class="kpi {{ 'alert' if stats.late_today }}">
+    <div class="label">Late today</div>
+    <div class="value">{{ stats.late_today or 0 }}<small>orders</small></div>
+    <div class="foot">Delivered after the promise</div>
+  </div>
+</div>
+
+{% for group_name, rows in tasks.items() %}
+<div class="card" style="margin-bottom:16px;">
+  <div class="card-head">
+    <h2>{{ group_name }}</h2>
+    <span class="small muted">{{ rows|length }} orders</span>
+  </div>
+  <div class="card-body tight">
+    {% if rows %}
+    <table class="data">
+      <thead>
+        <tr>
+          <th>Order</th><th>Merchant</th><th>Deliver to</th><th>Address</th>
+          <th>Picked up</th><th>Promised</th><th></th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for o in rows %}
+        <tr>
+          <td>
+            <a class="mono" href="{{ url_for('orders.detail', order_id=o.order_id) }}">{{ o.order_id }}</a>
+            {% if o.assignment_count > 1 %}<div class="small muted">Assignment #{{ o.assignment_count }}</div>{% endif %}
+          </td>
+          <td>
+            {{ o.merchant_name }}
+            <div class="small muted">{{ 'East Campus' if o.merchant_campus_id == 'E' else 'West Campus' }}</div>
+          </td>
+          <td><span class="chip {{ 'chip-cross' if o.merchant_campus_id != o.order_campus_id else 'chip-same' }}">{{ o.campus_name }}</span></td>
+          <td class="small">{{ o.address_snapshot }}</td>
+          <td class="small muted">{{ o.picked_up_at or '—' }}</td>
+          <td class="small muted">{{ o.promised_delivery_at or '—' }}</td>
+          <td style="text-align:right; white-space:nowrap;">
+            {% if group_name == 'Awaiting pickup' %}
+            <form method="post" action="{{ url_for('courier.pickup', order_id=o.order_id) }}">
+              <button class="btn btn-primary btn-sm" type="submit">Confirm pickup</button>
+            </form>
+            {% else %}
+            <form method="post" action="{{ url_for('courier.deliver', order_id=o.order_id) }}">
+              <button class="btn btn-ok btn-sm" type="submit">Confirm delivery</button>
+            </form>
+            {% endif %}
+          </td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+    {% else %}
+    <div class="empty">No tasks in this stage</div>
+    {% endif %}
+  </div>
+</div>
+{% endfor %}
+
+{% if open_accepts %}
+<div class="card">
+  <div class="card-head"><h2>Open for claiming</h2><span class="small muted">Accepted by the merchant but not yet dispatched</span></div>
+  <div class="card-body tight">
+    <table class="data">
+      <thead><tr><th>Order</th><th>Merchant</th><th>Deliver to</th><th></th></tr></thead>
+      <tbody>
+        {% for o in open_accepts %}
+        <tr>
+          <td class="mono">{{ o.order_id }}</td>
+          <td>{{ o.merchant_name }}</td>
+          <td>{{ 'East Campus' if o.order_campus_id == 'E' else 'West Campus' }}</td>
+          <td style="text-align:right;">
+            <form method="post" action="{{ url_for('courier.claim', order_id=o.order_id) }}">
+              <button class="btn btn-sm" type="submit">Claim</button>
+            </form>
+          </td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</div>
+{% endif %}
+{% endblock %}

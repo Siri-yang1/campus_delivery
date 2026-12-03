@@ -1,0 +1,166 @@
+{% extends "base.html" %}
+{% block title %}Query console · Campus Delivery{% endblock %}
+
+{% block content %}
+<div class="page-head">
+  <div>
+    <h1>Query console</h1>
+    <p>Read-only console for operations and engineering: run a statement and see the SQL, parameters, row count, timing and plan on one screen.</p>
+  </div>
+  <a class="btn btn-sm" href="{{ url_for('misc.about') }}">Tables &amp; indexes</a>
+</div>
+
+<form class="card" method="get" action="{{ url_for('sqlconsole.console') }}" style="margin-bottom:16px;">
+  <input type="hidden" name="q" value="{{ selected_key }}">
+  <input type="hidden" name="run" value="1">
+  <div class="card-body">
+    <div class="filter-bar">
+      <div class="field-wrap">
+        <label class="field">Order ID</label>
+        <input type="text" name="order_id" value="{{ order_id }}" style="width:210px;" class="mono">
+      </div>
+      <div class="field-wrap">
+        <label class="field">Date</label>
+        <input type="date" name="date" value="{{ day }}">
+      </div>
+      <div class="field-wrap">
+        <label class="field">Campus</label>
+        <select name="campus">
+          <option value="ALL" {{ 'selected' if campus == 'ALL' }}>All campuses</option>
+          <option value="E" {{ 'selected' if campus == 'E' }}>East Campus</option>
+          <option value="W" {{ 'selected' if campus == 'W' }}>West Campus</option>
+        </select>
+      </div>
+      <button class="btn btn-primary" type="submit">Run query</button>
+      <span class="small muted" style="margin-left:auto;">Reference time {{ now }}</span>
+    </div>
+  </div>
+</form>
+
+<div class="split">
+  <div class="grid" style="gap:16px; align-content:start;">
+    <div class="card">
+      <div class="card-head">
+        <h2>{{ selected.title }}</h2>
+        <span class="small muted">{{ selected.hint }}</span>
+      </div>
+      <div class="card-body">
+        <div class="small muted" style="margin-bottom:6px;">Bound parameters</div>
+        <div style="margin-bottom:12px;"><code class="inline">{{ selected.param_text }}</code></div>
+
+        <div class="small muted" style="margin-bottom:6px;">SQL</div>
+        <pre class="code">{{ selected.sql }}</pre>
+
+        {% if error %}
+        <div class="note-box err" style="margin-top:12px;">Execution failed: {{ error }}</div>
+        {% elif run and result %}
+        <div class="d-flex" style="display:flex; gap:18px; align-items:baseline; margin-top:14px; flex-wrap:wrap;">
+          <span class="chip">{{ result.rows|length }} rows</span>
+          <span class="chip">{{ result.elapsed_ms }} ms</span>
+          <span class="small muted">Executed live by this request</span>
+        </div>
+        {% else %}
+        <div class="note-box" style="margin-top:12px;">
+          Not executed yet. Use “Run query” above, or pick another statement from the list.
+        </div>
+        {% endif %}
+      </div>
+    </div>
+
+    {% if run and result %}
+    <div class="card">
+      <div class="card-head">
+        <h2>Result</h2>
+        <span class="small muted">{{ result.rows|length }} rows · {{ result.elapsed_ms }} ms</span>
+      </div>
+      <div class="card-body tight">
+        {% if result.rows %}
+        <div style="overflow-x:auto;">
+          <table class="data">
+            <thead>
+              <tr>{% for c in result.columns %}<th>{{ c }}</th>{% endfor %}</tr>
+            </thead>
+            <tbody>
+              {% for r in result.rows %}
+              <tr>
+                {% for c in result.columns %}
+                <td class="{{ 'mono' if c in ('Order', 'Time', 'Assigned', 'Ended', 'Picked up', 'Promised', 'Delivered') }}">
+                  {{ r[c] if r[c] is not none else 'NULL' }}
+                </td>
+                {% endfor %}
+              </tr>
+              {% endfor %}
+            </tbody>
+          </table>
+        </div>
+        {% else %}
+        <div class="empty">Query succeeded but returned no rows</div>
+        {% endif %}
+      </div>
+    </div>
+
+    <div class="card">
+      <div class="card-head">
+        <h2>Query plan</h2>
+        <span class="small muted">EXPLAIN QUERY PLAN</span>
+      </div>
+      <div class="card-body">
+        <pre class="code">{% for line in result.plan %}{{ line }}
+{% endfor %}</pre>
+        <div class="small muted" style="margin-top:10px;">
+          <code class="inline">SEARCH ... USING INDEX</code> means an index is used;
+          <code class="inline">SCAN</code> means a full table scan.
+        </div>
+      </div>
+    </div>
+    {% endif %}
+  </div>
+
+  <div class="grid" style="gap:16px; align-content:start;">
+    <div class="card">
+      <div class="card-head"><h2>Saved queries</h2></div>
+      <div class="card-body tight">
+        {% for p in presets %}
+        <a class="dish-row" style="grid-template-columns:1fr; text-decoration:none; color:inherit;"
+           href="{{ url_for('sqlconsole.console', q=p.key, order_id=order_id, date=day, campus=campus, run=1) }}">
+          <div>
+            <div class="dish-name" style="{{ 'color:#2563eb;' if p.key == selected_key }}">{{ p.title }}</div>
+            <div class="small muted">{{ p.hint }}</div>
+          </div>
+        </a>
+        {% endfor %}
+      </div>
+    </div>
+
+    <div class="card">
+      <div class="card-head"><h2>Ad-hoc query</h2><span class="small muted">read-only</span></div>
+      <div class="card-body">
+        <form method="post" action="{{ url_for('sqlconsole.custom') }}">
+          <input type="hidden" name="order_id" value="{{ order_id }}">
+          <textarea name="sql" rows="6" spellcheck="false"
+                    style="width:100%; font-family:Consolas,monospace; font-size:12px; border:1px solid #e2e8f0; border-radius:9px; padding:9px 10px;"
+                    placeholder="SELECT COUNT(*) FROM orders;">{{ custom_sql }}</textarea>
+          <button class="btn btn-primary btn-sm" type="submit" style="margin-top:8px;">Run</button>
+        </form>
+        {% if custom_error %}
+        <div class="note-box err" style="margin-top:10px;">Execution failed: {{ custom_error }}</div>
+        {% endif %}
+        {% if custom_result %}
+        <div class="divider"></div>
+        <div class="small muted">{{ custom_result.rows|length }} rows · {{ custom_result.elapsed_ms }} ms</div>
+        <div style="overflow-x:auto; margin-top:8px;">
+          <table class="data">
+            <thead><tr>{% for c in custom_result.columns %}<th>{{ c }}</th>{% endfor %}</tr></thead>
+            <tbody>
+              {% for r in custom_result.rows %}
+              <tr>{% for c in custom_result.columns %}<td>{{ r[c] }}</td>{% endfor %}</tr>
+              {% endfor %}
+            </tbody>
+          </table>
+        </div>
+        {% endif %}
+      </div>
+    </div>
+  </div>
+</div>
+{% endblock %}

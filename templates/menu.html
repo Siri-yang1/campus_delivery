@@ -1,0 +1,98 @@
+{% extends "base.html" %}
+{% block title %}Order · Campus Delivery{% endblock %}
+
+{% block content %}
+<div class="page-head">
+  <div>
+    <h1>Order</h1>
+    <p>Available quantities reflect today's stock: placing an order deducts it, and sold-out dishes are hidden.</p>
+  </div>
+  <div class="btn-row">
+    <a class="btn btn-sm {{ 'btn-primary' if not campus }}" href="{{ url_for('student.menu') }}">All campuses</a>
+    <a class="btn btn-sm {{ 'btn-primary' if campus == 'E' }}" href="{{ url_for('student.menu', campus='E') }}">East Campus</a>
+    <a class="btn btn-sm {{ 'btn-primary' if campus == 'W' }}" href="{{ url_for('student.menu', campus='W') }}">West Campus</a>
+  </div>
+</div>
+
+{% if not current_user or current_user.role != 'STUDENT' %}
+<div class="note-box warn" style="margin-bottom:16px;">
+  This account cannot place orders. Switch to <strong>Student · Zhang Wei</strong> in the top-right account menu to continue.
+</div>
+{% endif %}
+
+<div class="grid" style="grid-template-columns: repeat(auto-fill, minmax(340px, 1fr));">
+  {% for m in grouped %}
+  {% set cross = m.campus_id != student_campus %}
+  <form class="card merchant-card" method="post" action="{{ url_for('student.create_order') }}"
+        data-fee="{{ 600 if cross else 300 }}" data-pack="200">
+    <input type="hidden" name="merchant_id" value="{{ m.merchant_id }}">
+    <div class="card-head" style="align-items:flex-start;">
+      <div>
+        <h2>{{ m.merchant_name }}</h2>
+        <div class="merchant-meta" style="margin-top:7px;">
+          <span class="chip {{ 'chip-cross' if cross else 'chip-same' }}">{{ m.campus_name }}</span>
+          <span class="small muted">{{ 'Cross-campus' if cross else 'Same campus' }}</span>
+        </div>
+      </div>
+      <span class="small muted" style="text-align:right;line-height:1.6;">
+        Delivery {{ '¥6.00' if cross else '¥3.00' }}<br>+ packaging ¥2.00
+      </span>
+    </div>
+
+    {% for d in m.dishes %}
+    <div class="dish-row" data-price="{{ d.price_cents }}">
+      <div>
+        <div class="dish-name">{{ d.dish_name }}</div>
+        <div class="small muted mono">{{ d.dish_id }}</div>
+      </div>
+      <div class="dish-price">{{ d.price_cents | yuan }}</div>
+      <div class="dish-stock {{ 'out' if d.available == 0 else ('low' if d.available < 10) }}">
+        {% if d.available == 0 %}Sold out{% else %}Stock {{ d.available }}{% endif %}
+      </div>
+      {% if d.available == 0 %}
+        <input type="number" value="0" disabled>
+      {% else %}
+        <input type="number" name="qty_{{ d.dish_id }}" value="0" min="0" max="{{ d.available }}" step="1">
+      {% endif %}
+    </div>
+    {% endfor %}
+
+    <div class="cart-foot">
+      <input type="text" name="address" placeholder="Delivery address"
+             value="{{ 'Dorm 3, East Campus' if student_campus == 'E' else 'West Gate, West Campus Library' }}">
+      <span class="small muted" style="white-space:nowrap;">Total <strong class="cart-total" style="color:#f97316;">¥0.00</strong></span>
+      <button class="btn btn-accent" type="submit">Place order</button>
+    </div>
+  </form>
+  {% else %}
+  <div class="card"><div class="empty"><strong>No dishes on sale at this campus</strong>Try another campus filter.</div></div>
+  {% endfor %}
+</div>
+
+<div class="note-box" style="margin-top:16px;">
+  One order can only contain dishes from a single merchant; rows left at zero are ignored.
+  If a quantity exceeds today's available stock, the whole submission rolls back and reports the shortfall.
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script>
+  document.querySelectorAll('form.merchant-card').forEach(function (form) {
+    var fee = parseInt(form.dataset.fee, 10);
+    var pack = parseInt(form.dataset.pack, 10);
+    var totalEl = form.querySelector('.cart-total');
+    function recompute() {
+      var sum = 0, qty = 0;
+      form.querySelectorAll('.dish-row').forEach(function (row) {
+        var input = row.querySelector('input[type=number]');
+        if (!input) return;
+        var n = parseInt(input.value || '0', 10);
+        if (n > 0) { sum += n * parseInt(row.dataset.price, 10); qty += n; }
+      });
+      var total = qty > 0 ? sum + fee + pack : 0;
+      totalEl.textContent = '¥' + (total / 100).toFixed(2);
+    }
+    form.addEventListener('input', recompute);
+  });
+</script>
+{% endblock %}

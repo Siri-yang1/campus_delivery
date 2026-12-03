@@ -1,0 +1,148 @@
+{% extends "base.html" %}
+{% block title %}Operations home · Campus Delivery{% endblock %}
+
+{% block content %}
+<section class="hero">
+  <h1>Campus Cross-Campus Delivery</h1>
+  <p>
+    Ordering, acceptance, dispatching, pickup and delivery across the East and West campuses.
+    Order state, daily stock and delivery performance live in one database, so students,
+    merchants and couriers always look at the same record.
+  </p>
+  <div class="tags">
+    <span class="tag">East / West campus delivery</span>
+    <span class="tag">15-minute promise</span>
+    <span class="tag">Auto-dispatch · reassignment</span>
+    <span class="tag">Live lateness check</span>
+    <span class="tag">System time {{ clock_text }}</span>
+  </div>
+</section>
+
+<div class="grid grid-4" style="margin-bottom:18px;">
+  <a class="entry" href="{{ url_for('student.menu') }}">
+    <div class="card"><div class="card-body">
+      <div class="entry-icon"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M4 11h16a8 8 0 0 1-16 0Z"/><path d="M9 7c0-1.2 1-2 1-3M13 7c0-1.2 1-2 1-3"/></svg></div>
+      <h3>Student ordering</h3>
+      <p>Browse live menus by campus. Placing an order reserves today's stock; payment and cancellation are supported.</p>
+      <div class="go">Go to menu →</div>
+    </div></div>
+  </a>
+  <a class="entry" href="{{ url_for('merchant.board') }}">
+    <div class="card"><div class="card-body">
+      <div class="entry-icon"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M6 3h12v18l-3-2-3 2-3-2-3 2V3Z"/><path d="M9 8h6M9 12h4"/></svg></div>
+      <h3>Merchant board</h3>
+      <p>Accepting an order creates the delivery task. Manual reassignment is available, with today's completions and revenue.</p>
+      <div class="go">Open board →</div>
+    </div></div>
+  </a>
+  <a class="entry" href="{{ url_for('courier.board') }}">
+    <div class="card"><div class="card-body">
+      <div class="entry-icon"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M3 8l9-5 9 5v8l-9 5-9-5V8Z"/><path d="M3 8l9 5 9-5M12 13v8"/></svg></div>
+      <h3>Courier tasks</h3>
+      <p>Pickup generates the promised delivery time; delivery is checked against it immediately.</p>
+      <div class="go">Open tasks →</div>
+    </div></div>
+  </a>
+  <a class="entry" href="{{ url_for('stats.dashboard') }}">
+    <div class="card"><div class="card-body">
+      <div class="entry-icon"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M4 20V11M10 20V5M16 20v-6M21 20H3"/></svg></div>
+      <h3>Dashboard</h3>
+      <p>Completed orders, portions, average delivery time, lateness rate and top dishes.</p>
+      <div class="go">View dashboard →</div>
+    </div></div>
+  </a>
+</div>
+
+<div class="split">
+  <div class="card">
+    <div class="card-head">
+      <h2>Work queue</h2>
+      <span class="small muted">{{ day }}</span>
+    </div>
+    <div class="card-body tight">
+      <table class="data">
+        <thead><tr><th>Stage</th><th>What it means</th><th class="num">Orders</th><th></th></tr></thead>
+        <tbody>
+          <tr>
+            <td><span class="badge st-created">Awaiting payment</span></td>
+            <td class="small muted">Placed but not paid; cancelled automatically on timeout</td>
+            <td class="num">{{ summary.get('CREATED', 0) }}</td>
+            <td class="num"><a class="small" href="{{ url_for('stats.monitor') }}">View</a></td>
+          </tr>
+          <tr>
+            <td><span class="badge st-paid">Awaiting acceptance</span></td>
+            <td class="small muted">Waiting for the merchant; dispatch happens on acceptance</td>
+            <td class="num">{{ summary.get('PAID', 0) }}</td>
+            <td class="num"><a class="small" href="{{ url_for('merchant.board') }}">Handle</a></td>
+          </tr>
+          <tr>
+            <td><span class="badge st-accepted">Preparing</span></td>
+            <td class="small muted">Courier assigned, waiting for pickup</td>
+            <td class="num">{{ summary.get('ACCEPTED', 0) }}</td>
+            <td class="num"><a class="small" href="{{ url_for('courier.board') }}">View</a></td>
+          </tr>
+          <tr>
+            <td><span class="badge st-picked">Out for delivery</span></td>
+            <td class="small muted">Picked up; overdue orders show up in monitoring</td>
+            <td class="num">{{ summary.get('PICKED_UP', 0) }}</td>
+            <td class="num"><a class="small" href="{{ url_for('stats.monitor') }}">Monitor</a></td>
+          </tr>
+          <tr>
+            <td><span class="badge st-delivered">Awaiting confirmation</span></td>
+            <td class="small muted">Delivered, waiting for the student to confirm</td>
+            <td class="num">{{ summary.get('DELIVERED', 0) }}</td>
+            <td class="num"><a class="small" href="{{ url_for('student.my_orders') }}">View</a></td>
+          </tr>
+        </tbody>
+      </table>
+      <div style="padding:12px 16px 14px;">
+        <div class="note-box" style="margin:0;">
+          Orders that pass their promised delivery time appear immediately in the in-transit overdue
+          alert under Monitoring. Orders left uncollected for more than 90 seconds after dispatch are
+          reassigned automatically to the same-campus courier with the lightest load.
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <div class="grid" style="gap:16px; align-content:start;">
+    <div class="card">
+      <div class="card-head"><h2>Today ({{ day }})</h2></div>
+      <div class="card-body">
+        <div class="grid grid-2" style="gap:12px;">
+          <div>
+            <div class="muted small">Orders today</div>
+            <div style="font-size:24px;font-weight:700;">{{ today_orders }}</div>
+          </div>
+          <div>
+            <div class="muted small">Dishes on sale</div>
+            <div style="font-size:24px;font-weight:700;">{{ menu_count }}</div>
+          </div>
+        </div>
+        <div class="divider"></div>
+        <div class="tag-list">
+          {% for st, label in status_labels.items() %}
+            {% if summary.get(st) %}
+            <span class="badge {{ status_class[st] }}">{{ label }} {{ summary[st] }}</span>
+            {% endif %}
+          {% endfor %}
+        </div>
+      </div>
+    </div>
+
+    <div class="card">
+      <div class="card-head"><h2>Delivery rules</h2></div>
+      <div class="card-body">
+        <dl class="kv">
+          <dt>Promise</dt><dd>15 minutes after pickup</dd>
+          <dt>Late</dt><dd>Any delivery after the promise counts as late</dd>
+          <dt>Delivery fee</dt><dd>¥3.00 same campus / ¥6.00 cross campus</dd>
+          <dt>Packaging</dt><dd>¥2.00 per order</dd>
+          <dt>Payment timeout</dt><dd>Cancelled 15 minutes after placement</dd>
+          <dt>Acceptance timeout</dt><dd>Cancelled 10 minutes after payment</dd>
+        </dl>
+      </div>
+    </div>
+  </div>
+</div>
+{% endblock %}

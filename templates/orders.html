@@ -1,0 +1,49 @@
+{% extends "base.html" %}
+{% block title %}My orders · Campus Delivery{% endblock %}
+
+{% block content %}
+<div class="page-head">
+  <div>
+    <h1>My orders</h1>
+    <p>Newest first; status follows the order timeline as it moves.</p>
+  </div>
+  <a class="btn btn-primary" href="{{ url_for('student.menu') }}">Order again</a>
+</div>
+
+{% if orders %}
+<div class="card">
+  <div class="card-body tight">
+    <table class="data">
+      <thead>
+        <tr>
+          <th>Order</th>
+          <th>Merchant</th>
+          <th>Campus</th>
+          <th class="num">Portions</th>
+          <th class="num">Amount</th>
+          <th>Placed at</th>
+          <th>Status</th>
+          <th></th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for o in orders %}
+        <tr>
+          <td class="mono">{{ o.order_id }}</td>
+          <td>{{ o.merchant_name }}</td>
+          <td><span class="chip {{ 'chip-cross' if o.merchant_campus_id != o.order_campus_id else 'chip-same' }}">{{ o.campus_name }}{% if o.merchant_campus_id != o.order_campus_id %} · cross-campus{% endif %}</span></td>
+          <td class="num">{{ o.portions }}</td>
+          <td class="num">{{ o.grand_total_cents | yuan }}</td>
+          <td class="small muted">{{ o.created_at }}</td>
+          <td><span class="badge {{ status_class[o.status] }}">{{ status_labels[o.status] }}</span></td>
+          <td><a class="btn btn-sm" href="{{ url_for('orders.detail', order_id=o.order_id) }}">Details</a></td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</div>
+{% else %}
+<div class="card"><div class="empty"><strong>No orders yet</strong>Place one from the menu and today's stock is deducted immediately.</div></div>
+{% endif %}
+{% endblock %}
